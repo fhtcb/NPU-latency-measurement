@@ -133,7 +133,7 @@ printf -- '- Reference driver/HDK: %s\n' "${HDK_REQUIRED:-unknown}"
 printf -- '- Reference container CANN: %s\n' "${CANN_VERSION:-unknown}"
 printf -- '- Required image platform for this host: %s\n' "${host_platform}"
 printf -- '- Required image platform in versions.env: %s\n' "${TARGET_PLATFORM:-unknown}"
-printf -- '- Qwen3-30B-A3B BF16 is officially listed for Atlas 800I A2 64GB with 2-4 cards.\n'
+printf -- '- Qwen3-30B-A3B BF16 in the v0.9.1 tutorial requires TP>=2 on 64 GB A2 cards and TP>=4 on 32 GB A2 cards.\n'
 printf -- '- If the HDK line differs from the reference, do not mix this image with it. Select a complete\n'
-printf -- '  vLLM-Ascend release matching the host HDK first.\n'
+printf -- '  vLLM-Ascend release matching the host HDK first (the current v0.9.1 lock targets HDK 25.0.RC1).\n'
 printf -- '- Paste the output of this script (and the HDK line) before locking a production image.\n'

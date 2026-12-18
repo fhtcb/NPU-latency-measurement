@@ -1,14 +1,14 @@
-# 昇腾 910B 离线 decode 算子剖析交付包
+# 昇腾 910B4 离线 decode 算子剖析交付包
 
-> 版本：2026-12-17。锁定 vLLM-Ascend `v0.30.0.post2`。  
-> 当前状态：**离线构建/部署工具包，不是已经构建并验证过的镜像**。镜像 tar 需在联网的 Linux Docker 构建机上生成，并在目标 910B 上首次验证。  
-> 面向目标：华为昇腾 910B（Atlas A2）、8 卡服务器、decode 阶段算子级时延测量。
+> 版本：2026-12-18。锁定 vLLM-Ascend `v0.9.1`（CANN 8.2.RC1，目标主机 HDK 25.0.RC1）。  
+> 当前状态：**离线构建/部署工具包**。arm64 运行时镜像已在本机 Docker Desktop 上组装并做文件/版本检查；尚未在目标 NPU 上执行。镜像 tar 不提交到本仓库。  
+> 面向目标：华为昇腾 910B4（Atlas A2）、8 × 32 GB 显存、decode 阶段算子级时延测量。
 
 ## 1. 先给结论
 
 可行，但不建议把“完整 30B 模型 + 服务框架 + 算子剖析 + 8 卡环境”塞成一个不可变的巨型镜像后再在受限内网里调试。推荐拆成三个可独立更新的部分：
 
-1. **运行时镜像**：官方 vLLM-Ascend 镜像（自带 CANN、PyTorch、torch_npu、msprof、Ascend PyTorch Profiler、vLLM-Ascend）加本包的少量剖析脚本。约 8.2 GB 压缩层。
+1. **运行时镜像**：官方 vLLM-Ascend v0.9.1 镜像（自带 CANN 8.2.RC1、PyTorch、torch_npu、msprof、Ascend PyTorch Profiler、vLLM-Ascend）加本包的少量剖析脚本。arm64 官方镜像压缩层约 5.1 GB。
 2. **模型目录**：固定 revision 的 Qwen3-30B-A3B BF16，共约 57 GiB / 61.1 GB。单独以 tar 传入，以只读方式挂载。
 3. **目标侧工作目录**：`/workspace/{profiles,reports,logs}`，放原始 profile、解析结果和日志，不用重建镜像。
 
@@ -26,29 +26,31 @@
 | 目标 | 需要什么 | 全量 30B checkpoint？ | 建议 |
 |---|---|---|---|
 | **E2 算子时延标定**（任务书第 5 节的约 77 点） | 单设备；真实单层 shape；BF16；Qwen3-30B-A3B 的单层张量形状；可逐点调用的 kernel/fusion；每点重复计时 | **不需要**。随机权重和合法 KV/路由元数据即可 | 单独构造 shape harness；本镜像只提供运行时和剖析/解析工具 |
-| **真实 serving 的算子发现/对照** | 完整模型、2–4 张 64 GB A2 卡（BF16 官方建议）、vLLM 服务、实际调度器 | 需要 | 用本镜像和模型，先做一次真实 decode 请求的 profile |
+| **真实 serving 的算子发现/对照** | 完整模型；官方 v0.9.1 教程要求 Atlas A2 64 GB 卡 TP≥2、32 GB 卡 TP≥4；vLLM 服务、实际调度器 | 需要 | 用本镜像和模型，先做一次真实 decode 请求的 profile |
 
 本包先把第二条路打通，同时提供与第一条路衔接的现场检查、kernel shape 提取和汇总。**不要把服务级 profile 的混合 prefill+decode 均值直接填进 77 点实测表**；它没有按 `B_A`、KV 长度或 expert histogram 扫描，也没有任务书要求的原始重复观测。
 
-对你现有的任务书，第一轮仍然只需要 1 个 device。8 卡服务器不意味着第一轮要开 8 卡；TP8 会改变每个 rank 的 local shape，反而不能直接填 TP1 的表。完整 30B BF16 权重在单张 64 GB 卡上不应假设放得下；官方 Qwen3-30B-A3B 文档给出 Atlas 800I A2 64 GB 使用 **2–4 卡**。
+对你现有的任务书，第一轮仍然只需要 1 个 device。8 卡服务器不意味着第一轮要开 8 卡；TP8 会改变每个 rank 的 local shape，反而不能直接填 TP1 的表。完整 30B BF16 权重在单张 32 GB 卡上放不下；v0.9.1 官方 Qwen3-30B-A3B 教程要求 Atlas A2 **32 GB 卡至少 TP4**（64 GB 卡至少 TP2）。这台 8 × 32 GB 机器上，完整模型从 4 卡开始验证。
 
 ## 3. 本次锁定的软件合同
 
 | 层 | 版本 / 约束 | 说明 |
 |---|---|---|
-| 镜像 | `quay.io/ascend/vllm-ascend:v0.30.0.post2`（A2/910B 变体） | 多架构索引 `sha256:8be1ea4d2f0774a003aae5925a9b7a41af53e8df630e3791214c6cd41c4ab838` |
-| 镜像内 CANN 用户态 | 9.2.1 | 由镜像 Env/LAYER 元数据核实 |
-| vLLM / vLLM-Ascend | 0.30.0 / 0.30.0.post2 | 官方稳定版 |
-| Python / PyTorch / torch_npu | 3.12 / 2.10.0 / 2.10.0.post7 | 官方验证组合 |
-| 主机 HDK | **26.2.RC1**（A2） | 官方 v0.30.0.post2 验证组合；目标机必须匹配。若实际 HDK 不同，**不要混用** |
+| 镜像 | `quay.io/ascend/vllm-ascend:v0.9.1`（A2/910B 变体） | 多架构索引 `sha256:8dcae11310b736ce0e83508a141a60be606606e6aced990efd431a8199a0a56b` |
+| 镜像内 CANN 用户态 | 8.2.RC1 | 基于官方 v0.9.1 Dockerfile 的 base tag 核实；华为兼容性表支持 HDK 25.0.RC1 |
+| vLLM / vLLM-Ascend | 0.9.1 / 0.9.1 | 官方稳定版 |
+| Python / PyTorch / torch_npu | 3.11.13 / 2.5.1 / 2.5.1.post1 | 已在拉取的 arm64 镜像中核实；vLLM 包元数据为 `0.9.1+empty` |
+| 主机 HDK | **25.0.RC1**（A2） | 目标服务器的 `npu-smi 25.0.rc1` 对应此系列；若实际是不同 HDK 系列，需重新核对 |
 | 平台 | `linux/arm64`（默认） | 目标若为 `x86_64` 需改为 `linux/amd64` |
 | 模型 | `Qwen/Qwen3-30B-A3B`，revision `8143878278a202cc0ff9ef1bbe00b2abb1adf86d` | BF16，Apache-2.0，16 个 safetensors 分片 |
 | 模型分片总字节 | 61,066,575,648 | 约 56.87 GiB；完整仓库存储约 61,084,188,021 B |
-| Ascend 镜像架构摘要 | arm64 `sha256:947ea1f4…cd766`；amd64 `sha256:beb3723d…ff404` | 详见 `VERSIONS.md` |
+| Ascend 镜像架构摘要 | arm64 `sha256:00aab714…efba7a`；amd64 `sha256:c99d8f02…ef49b` | 详见 `VERSIONS.md` |
 
-版本不是随便选的。vLLM-Ascend 的安装指南明确要求 CANN、torch、torch_npu、vLLM、vLLM-Ascend 作为**一组**验证，不建议跨版本拼接。当前默认组对应 HDK 26.2.RC1；如果你的服务器 HDK 不是这一版，先停下，按主机版本重新选择完整发行版并重做验证，不要只改镜像里的 CANN 版本。
+为什么用较旧的 v0.9.1：目标服务器的 `npu-smi` 是 25.0.rc1。当前最新 **v0.30.0.post2** 的官方验证主机 HDK 是 **26.2.RC1**，镜像内 CANN 是 9.2.1；在这台机器上不能把新版本锁当成可用组合。v0.9.1 的镜像自带 CANN 8.2.RC1，华为 CANN 8.2.RC1 兼容性文档列出 HDK 25.0.RC1；它的官方 Qwen3-30B-A3B 教程还明确支持 32GB A2 卡使用 TP4。代价是软件栈较旧，缺少较新 vLLM-Ascend 的 EP/编译图等特性，并且服务剖析入口使用环境变量 `VLLM_TORCH_PROFILER_DIR` 而不是较新的 `--profiler-config`。
 
-Qwen3-30B-A3B BF16 官方硬件要求（Atlas 800I A2）：64 GB、2–4 卡。910B 的显存版本需从 `npu-smi info` 确认；若是 32 GB 型号，先按实际容量重新评估 TP/量化需求，不要在单卡上直接尝试完整 BF16 权重。
+若以后能把主机 HDK 升级到 26.2.RC1，可以改用 v0.30.0.post2 那套版本锁；不要在同一环境中混用两个版本的 CANN/torch_npu/vLLM。
+
+Qwen3-30B-A3B BF16 在本仓库锁定的 v0.9.1 教程中的硬件要求（Atlas A2）：64 GB 卡至少 TP2，32 GB 卡至少 TP4；32 GB 卡不要尝试 TP1 或 TP2 的完整 BF16 推理。
 
 ## 4. 目录
 
@@ -102,7 +104,9 @@ bash scripts/00_inspect_target.sh | tee target-inspection.txt
 
 ## 6. 第二步：在联网构建机上准备产物
 
-准备一台允许联网、允许 Docker 的 Linux 构建机。优先 ARM64 原生构建机；也可尝试在 x86 Docker + BuildKit 上用 `--platform linux/arm64` 组装只有 `COPY` 的镜像，但那样只能生成镜像，不能代替目标机验证。本包不附带已构建的 image tar，下面的命令在构建机上生成。
+准备一台允许联网、装有 Docker 和 buildx 的机器。Linux 或 Windows Docker Desktop 都可以；构建过程不需要昇腾卡。镜像只使用 `COPY` 组装，因此可以在 x86_64 Docker Desktop 上用 `--platform linux/arm64` 构建目标镜像；这种跨架构构建只负责生成镜像，真正的 NPU 运行仍必须在目标机上验证。本包不附带已构建的 image tar，下面的命令在构建机上生成。
+
+Windows/Git Bash 提示：模型下载脚本可以在 Git Bash 里运行；如果自带的 `python3` 是 Microsoft Store 的占位命令，请使用 `PYTHON_BIN=python`，并把 `MODEL_ROOT` 指到空间足够的数据盘（Git Bash 路径例如 `/e/models`）。Docker Desktop 的 buildx 必须能访问基础镜像；在受限网络下可先手工 `docker pull --platform linux/arm64` 成功再构建。
 
 ```bash
 # 1) 下载模型并校验 16 个分片（需要联网，约 57 GiB；会读一遍 57 GiB 做 SHA-256）
@@ -115,7 +119,7 @@ bash scripts/02_build_image.sh runtime
 bash scripts/03_export_bundle.sh runtime
 ```
 
-产物默认在 `dist/vllm-ascend-v0.30.0.post2-arm64-runtime/`。把它整体传到离线环境。
+产物默认在 `dist/vllm-ascend-v0.9.1-arm64-runtime/`。把它整体传到离线环境。
 
 **可选：单镜像内嵌权重（应对“必须一个镜像文件”的约束）**
 
@@ -146,7 +150,7 @@ bash scripts/10_load_target.sh
 ```bash
 export MODEL_ROOT=/data/models
 bash scripts/10_load_target.sh
-NPU_DEVICES=0,1 bash scripts/11_start_container.sh
+NPU_DEVICES=0,1,2,3 bash scripts/11_start_container.sh
 ```
 
 `MODEL_ROOT` 必须对加载和启动两步都可见，否则启动脚本会到默认位置找模型。
@@ -154,8 +158,8 @@ NPU_DEVICES=0,1 bash scripts/11_start_container.sh
 创建容器并验证运行时：
 
 ```bash
-# 完整 Qwen3-30B-A3B BF16 需要 64 GB 卡，官方建议 2–4 张；这里示例用 2 张
-NPU_DEVICES=0,1 bash scripts/11_start_container.sh
+# 完整 Qwen3-30B-A3B BF16 在 32 GB A2 卡上官方要求 TP>=4；这里示例用 4 张
+NPU_DEVICES=0,1,2,3 bash scripts/11_start_container.sh
 
 bash scripts/12_verify_container.sh
 ```
@@ -168,14 +172,14 @@ bash scripts/12_verify_container.sh
 NPU_DEVICES=0 bash scripts/11_start_container.sh
 ```
 
-此时不要用默认 TP2 的完整模型启动命令；完整模型需要多卡。
+此时不要用默认 TP4 的完整模型启动命令；完整模型需要至少 4 张 32 GB 卡。
 
 ## 8. 第四步：真实 serving profile（用于发现 kernel/fusion）
 
 这条路径用于确认真实 vLLM-Ascend 路径下到底调用了哪些设备 kernel、哪些 fused kernel，以及它们的 `Input Shapes`、持续时间。它不是 77 点标定。
 
 ```bash
-# 在容器可见 2 张卡的前提下启动 vLLM；默认 TP_SIZE=2
+# 在容器可见 4 张 32 GB 卡的前提下启动 vLLM；默认 TP_SIZE=4
 bash scripts/13_start_server.sh
 
 # 另开终端等待模型加载完成
@@ -200,7 +204,7 @@ TP_SIZE=4 MAX_MODEL_LEN=32768 bash scripts/13_start_server.sh
 
 如果自定义 `PROFILE_DIR`，启动和解析两步必须传同一个值。
 
-`13_start_server.sh` 的默认参数是：`TP_SIZE=2`、`MAX_MODEL_LEN=32768`、`MAX_NUM_SEQS=16`、`SERVED_MODEL_NAME=qwen3`、`MODEL_PATH=/models/Qwen3-30B-A3B`、`CUDAGRAPH_MODE=FULL_DECODE_ONLY`、bfloat16、关闭 prefix caching，并始终启用 `--profiler-config`。在 TP>1 时默认启用 `--enable-expert-parallel`（官方 Qwen3-30B-A3B 在线部署要求 MoE 使用 EP）和 `--distributed_executor_backend mp`；`--trust-remote-code` 与官方示例保持一致。需要改 eager 或其他图模式时设置 `CUDAGRAPH_MODE=NONE` 等值；其余额外参数可追加给脚本，并在实验记录中冻结完整命令与框架版本。
+当前 v0.9.1 路线下，`start_vllm.sh` 默认使用 `TP_SIZE=4`、`MAX_MODEL_LEN=32768`、`MAX_NUM_SEQS=16`、`SERVED_MODEL_NAME=qwen3`、`MODEL_PATH=/models/Qwen3-30B-A3B`、`VLLM_USE_V1=1`、`PYTORCH_NPU_ALLOC_CONF=max_split_size_mb:256`、bfloat16、关闭 prefix caching，并通过 `VLLM_TORCH_PROFILER_DIR` 启用 `/start_profile` 和 `/stop_profile`（不是新版本的 `--profiler-config`）。这个版本不使用 EP/编译图参数；仍然把额外参数追加给脚本，并冻结完整命令与框架版本。
 
 也可以用 `docker exec -it ascend-vllm bash` 进容器，手动执行 `/opt/ascend-kit/bin/start_vllm.sh`。容器内已安装 `msprof`（若上报缺失会在 `env_check` 中警告）；本包真正依赖的是 CANN 镜像内置的 Ascend PyTorch Profiler（torch_npu profiler），不依赖额外 pip 安装的 `msserviceprofiler`。
 
@@ -221,7 +225,7 @@ TP_SIZE=4 MAX_MODEL_LEN=32768 bash scripts/13_start_server.sh
 ### 为什么这不等于 decode 算子时延标定
 
 - `14_capture_profile.sh` 发送的是一次完整请求，profile 中含 prefill、decode、调度与潜在其他工作；它不是严格的 decode 窗口。
-- 服务级采样线程会和推理线程争用 CPU；[当前官方服务剖析指南](https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html)提示采集期间端到端性能可能下降超过 10%（该数值来自 latest 文档；v0.30.0 对应版本页没有写这一数值）。所以 profiling 结果只用于**识别 kernel、shape、融合边界和异常**，不能替代独立、无采样干扰的计时协议。
+- 服务级采样线程会和推理线程争用 CPU；[当前官方服务剖析指南](https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html)提示采集期间端到端性能可能下降超过 10%。这一具体数值来自 latest 文档，但采集有开销是通用测量原则。所以 profiling 结果只用于**识别 kernel、shape、融合边界和异常**，不能替代独立、无采样干扰的计时协议。
 - 任务书的 77 点需要固定 `B_A`、KV 长度列表、expert histogram、dtype/layout、TP、cache、eager/graph、计时边界和 split。真实 serving 的 scheduler 不会按这 77 个点给你可控输入；混长、路由和 batch 都是框架决定的。
 - 服务级 trace 的 kernel 名称可能是融合组或框架特定调用，不能直接用某个 kernel 的均值替代任务书中声明的成本项。
 
@@ -257,7 +261,7 @@ ls /workspace/profiles
 
 以默认 runtime flavor 为例：
 
-- 官方镜像压缩层约 **8.22 GB**；构建后的镜像只多出很小的脚本层；
+- 官方镜像 arm64 压缩层约 **5.06 GB**；本地加载后约 **21.6 GB**（取决于 Docker 镜像存储格式和层共享）；构建后的镜像只多出很小的脚本层；
 - Qwen3-30B-A3B 权重约 **61.1 GB**（56.87 GiB）；
 - bundle 中的 image tar.gz + 模型未压缩 tar，约 **70 GB 以上**；
 - 目标机还要同时容纳 Docker 已加载的镜像层、解包后的模型、Docker 临时文件。
@@ -299,8 +303,8 @@ ls /workspace/profiles
 | `npu-smi` 缺失 | 未挂载 `/usr/local/bin/npu-smi` 或主机工具位置不同；先在目标机 `command -v npu-smi` |
 | `import torch_npu`/vLLM 报 `libatb.so`、`libascendcl.so` | HDK 与 CANN 不配套、驱动挂载不完整，或没有 `source /opt/ascend-kit/env.sh`；先对比主机 HDK 与第 3 节 |
 | `torch.npu.device_count()` 为 0 | 设备节点未挂载、`ASCEND_RT_VISIBLE_DEVICES` 与实际设备不匹配、容器用户权限不足 |
-| vLLM 启动 OOM | 完整 BF16 模型单卡放不下；按 2–4 卡 64 GB 调整 `NPU_DEVICES`/`TP_SIZE`，或先只用单层 shape harness |
-| `/start_profile` 返回 404 | 服务启动时没有 `--profiler-config`；用本包的 `start_vllm.sh` 启动 |
+| vLLM 启动 OOM | 完整 BF16 模型在 32 GB A2 上需要至少 TP4；按 4 张 32 GB 卡调整 `NPU_DEVICES`/`TP_SIZE`，或先只用单层 shape harness |
+| `/start_profile` 返回 404 | v0.9.1 服务启动时没有 `VLLM_TORCH_PROFILER_DIR`；用本包的 `start_vllm.sh` 启动 |
 | `docker load` 报 `operation not permitted` | 用户不在 docker 组、daemon 受策略限制，或安全配置禁止相关挂载 |
 | profile 汇总找不到文件 | 还没运行 `15_analyze_profile.sh` 的官方 `analyse`，或输入路径不对；先看 `work/profiles/*_ascend_pt/` |
 | 采集时 end-to-end 吞吐明显下降 | profiling 插桩开销；不要把这一轮的服务吞吐当作性能数字 |
@@ -329,10 +333,12 @@ python3 -m unittest discover -s tests -v
 
 ## 16. 参考资料
 
-- vLLM-Ascend v0.30.0 安装与版本组合：<https://docs.vllm.ai/projects/ascend/en/v0.30.0/getting_started/installation.html>
-- vLLM-Ascend Qwen3-30B-A3B 教程（含 Atlas A2 64 GB 2–4 卡要求）：<https://docs.vllm.ai/projects/ascend/en/v0.30.0/tutorials/models/Qwen3-30B-A3B.html>
-- vLLM-Ascend v0.30.0 服务性能剖析指南：<https://docs.vllm.ai/projects/ascend/en/v0.30.0/developer_guide/performance_and_debug/service_profiling_guide.html>
-- vLLM-Ascend latest 服务性能剖析指南（含 profiling 开销 >10% 的说明）：<https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html>
+- vLLM-Ascend v0.9.1 源码与标签：<https://github.com/vllm-project/vllm-ascend/tree/v0.9.1>
+- vLLM-Ascend v0.9.1 Dockerfile（CANN 8.2.RC1）：<https://github.com/vllm-project/vllm-ascend/blob/v0.9.1/Dockerfile>
+- vLLM-Ascend v0.9.1 Qwen3-30B-A3B 多 NPU 教程（Atlas A2 32 GB 要求 TP≥4）：<https://github.com/vllm-project/vllm-ascend/blob/v0.9.1/docs/source/tutorials/multi_npu_qwen3_moe.md>
+- vLLM-Ascend v0.9.1 Ascend 剖析入口（`VLLM_TORCH_PROFILER_DIR`）：<https://github.com/vllm-project/vllm-ascend/blob/v0.9.1/vllm_ascend/worker/worker_v1.py>
+- CANN 8.2.RC1 版本兼容性（含 Ascend HDK 25.0.RC1）：<https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/82RC1/releasenote/releasenote_0000.html>
+- vLLM-Ascend latest 服务性能剖析指南（一般性 profiler 开销提醒，含 >10% 数值）：<https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html>
 - vLLM-Ascend FAQ（离线 `docker save` / `docker load`、Docker 镜像仓库、镜像支持设备）：<https://docs.vllm.ai/projects/ascend/en/v0.22.1rc/faqs.html>
 - 官方镜像 tag：<https://quay.io/repository/ascend/vllm-ascend?tab=tags>
 - Qwen3-30B-A3B ModelScope 页面：<https://modelscope.cn/models/Qwen/Qwen3-30B-A3B>

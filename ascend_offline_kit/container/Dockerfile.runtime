@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # Runtime-only image: official vLLM-Ascend base plus this kit's operator
 # profiling helpers.  No pip/git/apt commands run at build time, which keeps
 # the image reproducible and avoids network access from the target host.

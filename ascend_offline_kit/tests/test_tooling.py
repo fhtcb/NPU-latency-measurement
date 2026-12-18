@@ -81,6 +81,34 @@ class SummaryTests(unittest.TestCase):
             self.assertIn("not a\n> complete logical-operator cost", markdown)
 
 
+class LockAndScriptTests(unittest.TestCase):
+    def test_legacy_lock_and_profiler_interface(self) -> None:
+        lock: dict[str, str] = {}
+        for line in (KIT / "versions.env").read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            lock[key] = value
+        self.assertEqual(lock["BASE_TAG"], "v0.9.1")
+        self.assertEqual(lock["CANN_VERSION"], "8.2.RC1")
+        self.assertEqual(lock["HDK_REQUIRED"], "25.0.RC1")
+        self.assertEqual(lock["VLLM_ASCEND_VERSION"], "0.9.1")
+        self.assertEqual(len(lock["BASE_INDEX_DIGEST"]), len("sha256:") + 64)
+
+        start = (KIT / "container" / "bin" / "start_vllm.sh").read_text(encoding="utf-8")
+        active = "\n".join(
+            line for line in start.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("VLLM_TORCH_PROFILER_DIR", active)
+        self.assertNotIn("--profiler-config", active)
+        self.assertIn('TP_SIZE="${TP_SIZE:-4}"', active)
+        self.assertIn("VLLM_USE_V1=1", active)
+
+        container = (KIT / "scripts" / "11_start_container.sh").read_text(encoding="utf-8")
+        self.assertIn("max_split_size_mb:256", container)
+
+
 class ModelVerificationTests(unittest.TestCase):
     def test_manifest_sum_and_shard_hash(self) -> None:
         actual_manifest = json.loads((KIT / "model_manifest.json").read_text(encoding="utf-8"))

@@ -1,8 +1,8 @@
 # Container-side profiling kit
 
 This directory is part of the Ascend offline profiling kit. It runs on top of
-the official `quay.io/ascend/vllm-ascend` image. It installs nothing and
-needs no network access.
+the official `quay.io/ascend/vllm-ascend:v0.9.1` image (CANN 8.2.RC1). It
+installs nothing and needs no network access.
 
 ## Layout
 
@@ -23,12 +23,15 @@ needs no network access.
 source /opt/ascend-kit/env.sh
 python3 /opt/ascend-kit/bin/env_check.py --tensor-smoke
 
-TP_SIZE=2 MAX_MODEL_LEN=32768 /opt/ascend-kit/bin/start_vllm.sh
+TP_SIZE=4 MAX_MODEL_LEN=32768 /opt/ascend-kit/bin/start_vllm.sh
 ```
 
 `start_vllm.sh` prints the full command. The server is started on 127.0.0.1
-inside the container (the container normally uses host networking). Its
-`--profiler-config` points at `/workspace/profiles`.
+inside the container (the container normally uses host networking). This
+image is vLLM-Ascend v0.9.1; it enables the `/start_profile` and
+`/stop_profile` endpoints through the `VLLM_TORCH_PROFILER_DIR` environment
+variable (set by `start_vllm.sh` to `/workspace/profiles`), not through the
+newer `--profiler-config` flag.
 
 After a profile is stopped, run:
 

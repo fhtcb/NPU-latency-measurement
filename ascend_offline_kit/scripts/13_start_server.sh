@@ -2,7 +2,7 @@
 # Offline target step 4: start vLLM-Ascend inside the existing container.
 # Environment variables (if exported on the host) are forwarded:
 #   TP_SIZE, MAX_MODEL_LEN, MAX_NUM_SEQS, SERVED_MODEL_NAME, PORT,
-#   PROFILE_DIR, MODEL_PATH, CUDAGRAPH_MODE
+#   PROFILE_DIR, MODEL_PATH
 # Extra arguments are appended to the `vllm serve` command.
 set -euo pipefail
 
@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 require_running_container
 
 env_args=()
-for name in TP_SIZE MAX_MODEL_LEN MAX_NUM_SEQS SERVED_MODEL_NAME PORT PROFILE_DIR MODEL_PATH CUDAGRAPH_MODE; do
+for name in TP_SIZE MAX_MODEL_LEN MAX_NUM_SEQS SERVED_MODEL_NAME PORT PROFILE_DIR MODEL_PATH; do
   if [ -n "${!name:-}" ]; then
     env_args+=(-e "${name}=${!name}")
   fi

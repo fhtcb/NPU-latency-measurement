@@ -2,9 +2,10 @@
 # Online-builder step.  Builds either:
 #   runtime       official vLLM-Ascend image + profiling helpers (recommended)
 #   inline-model  runtime image + Qwen3-30B-A3B weights in one image
-# The build only uses COPY.  BuildKit/buildx is required.  A Linux host with
-# Docker and network access is assumed; running on Windows/Docker Desktop is
-# not a supported target for this kit.
+# The build only uses COPY.  BuildKit/buildx is required.  A Docker host with
+# network access is assumed; Linux and Windows Docker Desktop (x86_64 + buildx)
+# can both assemble the arm64 image.  The running container must still be
+# validated on the target Ascend host.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,6 +43,9 @@ buildx_args=(
   buildx build
   --platform "${TARGET_PLATFORM}"
   --load
+  # Keep the exported image a single-platform manifest for simple offline
+  # docker save/load across Docker versions.
+  --provenance=false
 )
 
 if [ "${flavor}" = "runtime" ]; then

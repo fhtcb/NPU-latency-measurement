@@ -64,12 +64,13 @@ mv "${bundle_dir}/${image_archive}.partial" "${bundle_dir}/${image_archive}"
 
 model_archive=""
 if [ "${flavor}" = "runtime" ]; then
-  model_dir="${KIT_DIR}/models/${MODEL_DIR_NAME}"
+  model_root="${MODEL_ROOT:-${KIT_DIR}/models}"
+  model_dir="${model_root}/${MODEL_DIR_NAME}"
   [ -f "${model_dir}/config.json" ] \
-    || { echo "ERROR: model directory ${model_dir} is incomplete; run 01_fetch_model.sh first" >&2; exit 1; }
+    || { echo "ERROR: model directory ${model_dir} is incomplete; run 01_fetch_model.sh first (or set MODEL_ROOT)" >&2; exit 1; }
   model_archive="models/${MODEL_DIR_NAME}.tar"
-  echo "Archiving model (${MODEL_REPO_BYTES} bytes) to ${model_archive}"
-  tar -C "${KIT_DIR}/models" -cf "${bundle_dir}/${model_archive}.partial" "${MODEL_DIR_NAME}"
+  echo "Archiving model from ${model_root} (${MODEL_REPO_BYTES} bytes) to ${model_archive}"
+  tar -C "${model_root}" -cf "${bundle_dir}/${model_archive}.partial" "${MODEL_DIR_NAME}"
   mv "${bundle_dir}/${model_archive}.partial" "${bundle_dir}/${model_archive}"
 else
   echo "Inline-model flavor: weights are in the image; not creating a separate model archive."

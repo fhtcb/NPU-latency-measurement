@@ -90,8 +90,9 @@ def main() -> int:
                 print(f"WARNING: stop_profile failed: {exc}")
 
     print(
-        "Profile stop requested. Raw data is under the server's --profiler-config directory "
-        "(default /workspace/profiles). It still contains prefill and decode work."
+        "Profile stop requested. Raw data is under the profiler directory configured at server startup "
+        "(in this v0.9.1 lock: VLLM_TORCH_PROFILER_DIR, default /workspace/profiles). "
+        "It still contains prefill and decode work."
     )
     print("Next: python3 /opt/ascend-kit/bin/analyze_profiles.py --input /workspace/profiles")
     return 0

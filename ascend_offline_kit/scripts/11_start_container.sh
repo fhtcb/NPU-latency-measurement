@@ -45,7 +45,7 @@ docker_args=(
   --net=host
   --shm-size "${SHM_SIZE}"
   -e "ASCEND_RT_VISIBLE_DEVICES=${NPU_DEVICES}"
-  -e "PYTORCH_NPU_ALLOC_CONF=expandable_segments:True"
+  -e "PYTORCH_NPU_ALLOC_CONF=${PYTORCH_NPU_ALLOC_CONF:-max_split_size_mb:256}"
   -e "HF_HUB_OFFLINE=1"
   -e "TRANSFORMERS_OFFLINE=1"
   -v "${WORK_DIR}:/workspace"

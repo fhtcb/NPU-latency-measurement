@@ -16,3 +16,5 @@ done
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export PYTHONUNBUFFERED=1
+# Qwen3 MoE on vLLM-Ascend v0.9.1 is documented with the V1 engine enabled.
+export VLLM_USE_V1=1
