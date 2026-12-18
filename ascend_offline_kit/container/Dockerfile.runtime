@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+#
+# Runtime-only image: official vLLM-Ascend base plus this kit's operator
+# profiling helpers.  No pip/git/apt commands run at build time, which keeps
+# the image reproducible and avoids network access from the target host.
+#
+# Build with BuildKit/buildx.  BASE_IMAGE is supplied by 02_build_image.sh as
+# an immutable multi-arch index digest.
+
+ARG TARGETPLATFORM
+ARG BASE_IMAGE
+FROM --platform=${TARGETPLATFORM} ${BASE_IMAGE}
+
+ARG KIT_VERSION=unversioned
+ARG VLLM_VERSION=unknown
+ARG VLLM_ASCEND_VERSION=unknown
+ARG CANN_VERSION=unknown
+
+LABEL org.opencontainers.image.title="Ascend offline operator profiling runtime" \
+      org.opencontainers.image.description="Official vLLM-Ascend runtime plus offline operator profiling helpers" \
+      org.opencontainers.image.version="${KIT_VERSION}" \
+      ai.ascend.kit.vllm.version="${VLLM_VERSION}" \
+      ai.ascend.kit.vllm-ascend.version="${VLLM_ASCEND_VERSION}" \
+      ai.ascend.kit.cann.version="${CANN_VERSION}"
+
+ENV ASCEND_KIT_ROOT=/opt/ascend-kit \
+    MODELS_ROOT=/models \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    PYTHONUNBUFFERED=1
+
+COPY --chmod=0755 entrypoint.sh /opt/ascend-kit/entrypoint.sh
+COPY --chmod=0644 env.sh /opt/ascend-kit/env.sh
+COPY --chmod=0755 bin/ /opt/ascend-kit/bin/
+COPY --chmod=0644 README-container.md /opt/ascend-kit/README.md
+
+WORKDIR /workspace
+ENTRYPOINT ["/opt/ascend-kit/entrypoint.sh"]
+CMD ["bash"]

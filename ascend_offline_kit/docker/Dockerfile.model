@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+#
+# Optional single-image variant.  Build from the models/ directory:
+#   docker buildx build --platform linux/arm64 --load \
+#     --build-arg RUNTIME_IMAGE=ascend-offline/vllm-ascend:0.30.0.post2 \
+#     -f ../docker/Dockerfile.model -t ascend-offline/vllm-ascend-model:0.30.0.post2 .
+#
+# The model layer is ~57 GiB.  The recommended default is to keep the model
+# as a separate read-only mount; use this file only if policy requires a
+# single self-contained image.
+
+ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE}
+
+ARG KIT_VERSION=unversioned
+ARG MODEL_ID=Qwen/Qwen3-30B-A3B
+ARG MODEL_REVISION=8143878278a202cc0ff9ef1bbe00b2abb1adf86d
+ENV MODEL_PATH=/models/Qwen3-30B-A3B
+LABEL org.opencontainers.image.title="Ascend offline operator profiling runtime with Qwen3-30B-A3B" \
+      org.opencontainers.image.version="${KIT_VERSION}" \
+      ai.ascend.kit.model.id="${MODEL_ID}" \
+      ai.ascend.kit.model.revision="${MODEL_REVISION}"
+
+COPY Qwen3-30B-A3B /models/Qwen3-30B-A3B

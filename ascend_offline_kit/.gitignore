@@ -1,0 +1,11 @@
+# Large artifacts are generated locally and never committed.
+models/*
+!models/.gitkeep
+dist/
+build/
+unpacked/
+work/
+.venv-modelscope/
+__pycache__/
+*.pyc
+*.partial
